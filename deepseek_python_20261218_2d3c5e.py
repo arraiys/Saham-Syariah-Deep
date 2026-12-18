@@ -34,6 +34,7 @@ TAX_SELL = 0.001
 TOTAL_COST = FEE_BUY + FEE_SELL + TAX_SELL
 
 # ============ DATA ============
+from curl_cffi import requests as curl_requests
 @st.cache_data(ttl=3600)
 def fetch_data(ticker, period="5y"):
     try:
@@ -46,7 +47,7 @@ def fetch_data(ticker, period="5y"):
         return df
     except Exception:
         return None
-
+        
 @st.cache_data(ttl=3600)
 def fetch_jii_index(period="5y"):
     """Benchmark indeks JII resmi. Fallback ke ^JKSE jika ^JII tidak tersedia."""
