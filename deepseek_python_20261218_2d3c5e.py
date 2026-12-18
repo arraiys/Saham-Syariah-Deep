@@ -3,6 +3,7 @@ Aplikasi Sinyal Saham Syariah JII - Streamlit v4
 + Card view untuk HP
 + Benchmark indeks JII resmi (^JII)
 """
+from curl_cffi import requests as curl_requests
 import streamlit as st
 import yfinance as yf
 import pandas as pd
@@ -36,7 +37,8 @@ TOTAL_COST = FEE_BUY + FEE_SELL + TAX_SELL
 @st.cache_data(ttl=3600)
 def fetch_data(ticker, period="5y"):
     try:
-        df = yf.Ticker(ticker).history(period=period, auto_adjust=True)
+        session = curl_requests.Session(impersonate="chrome")
+        df = yf.Ticker(ticker, session=session).history(period=period, auto_adjust=True)
         if df.empty or len(df) < 100:
             return None
         df = df[["Open", "High", "Low", "Close", "Volume"]].copy()
@@ -62,7 +64,8 @@ def fetch_jii_index(period="5y"):
 @st.cache_data(ttl=3600)
 def fetch_fundamental(ticker):
     try:
-        info = yf.Ticker(ticker).info
+        session = curl_requests.Session(impersonate="chrome")
+        info = yf.Ticker(ticker, session=session).info
         return {
             "roe": info.get("returnOnEquity"),
             "der": info.get("debtToEquity"),
