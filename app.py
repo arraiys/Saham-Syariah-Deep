@@ -243,45 +243,122 @@ with tab1:
         data_all, failed = load_all("1y")
         lolos, gagal = [], []
         prog = st.progress(0, text="Analisis...")
-        for i,(t,df) in enumerate(data_all.items(),1):
-            f = fetch_fund(t); stf, als = check_fund(f, roe_min, der_max, per_max)
-            d = gen_signal(df, tm=tm, sm=sm); last = d.iloc[-1]; bt = bt_single(d, sm=sm, tm=tm)
-            rec = d.tail(20); turn = float((rec["Volume"]*rec["Close"]).mean())
-            kual, kalas, skor = eval_quality(last["Close"], last["SMA200"], turn, bt["sharpe"], bt["win_rate"], lik_min)
-            if bt["sharpe"] < min_sh or bt["win_rate"] < min_wr: kual = "TIDAK LAYAK"
-            row = {"Ticker":t.replace(".JK",""),"Nama":f.get("name",t),"Sinyal":last["Signal"],"Votes":int(last["Votes"]),"Close":last["Close"],"SL":last["StopLoss"],"Target":last["Target"],"ROE":round(f["roe"]*100,1) if f.get("roe") else 0,"DER":round(f["der"],0) if f.get("der") else 0,"PER":round(f["per"],1) if f.get("per") else 0,"Return%":round(bt["total_return"]*100,1),"WinRate%":round(bt["win_rate"]*100,1),"MaxDD%":round(bt["max_drawdown"]*100,1),"Sharpe":round(bt["sharpe"],2),"LikuiditasM":round(turn/1e9,2),"MA200":round(last["SMA200"],0) if not pd.isna(last["SMA200"]) else None,"Kualitas":kual,"KualitasAlasan":kalas,"Skor":skor,"StatusFilter":stf,"Alasan":als}
-            (lolos if stf=="LOLOS" else gagal).append(row)
-            prog.progress(i/max(len(data_all),1))
+        for i, (t, df) in enumerate(data_all.items(), 1):
+            f = fetch_fund(t)
+            stf, als = check_fund(f, roe_min, der_max, per_max)
+            d = gen_signal(df, tm=tm, sm=sm)
+            last = d.iloc[-1]
+            bt = bt_single(d, sm=sm, tm=tm)
+            rec = d.tail(20)
+            turn = float((rec["Volume"] * rec["Close"]).mean())
+            kual, kalas, skor = eval_quality(
+                last["Close"], last["SMA200"], turn,
+                bt["sharpe"], bt["win_rate"], lik_min
+            )
+            if bt["sharpe"] < min_sh or bt["win_rate"] < min_wr:
+                kual = "TIDAK LAYAK"
+            row = {
+                "Ticker": t.replace(".JK", ""),
+                "Nama": f.get("name", t),
+                "Sinyal": last["Signal"],
+                "Votes": int(last["Votes"]),
+                "Close": last["Close"],
+                "SL": last["StopLoss"],
+                "Target": last["Target"],
+                "ROE": round(f["roe"] * 100, 1) if f.get("roe") else 0,
+                "DER": round(f["der"], 0) if f.get("der") else 0,
+                "PER": round(f["per"], 1) if f.get("per") else 0,
+                "Return%": round(bt["total_return"] * 100, 1),
+                "WinRate%": round(bt["win_rate"] * 100, 1),
+                "MaxDD%": round(bt["max_drawdown"] * 100, 1),
+                "Sharpe": round(bt["sharpe"], 2),
+                "LikuiditasM": round(turn / 1e9, 2),
+                "MA200": round(last["SMA200"], 0) if not pd.isna(last["SMA200"]) else None,
+                "Kualitas": kual,
+                "KualitasAlasan": kalas,
+                "Skor": skor,
+                "StatusFilter": stf,
+                "Alasan": als,
+            }
+            (lolos if stf == "LOLOS" else gagal).append(row)
+            prog.progress(i / max(len(data_all), 1))
         prog.empty()
+
         for t in failed:
-            gagal.append({"Ticker":t.replace(".JK",""),"Nama":t,"Sinyal":"-","Votes":0,"Close":None,"SL":None,"Target":None,"ROE":0,"DER":0,"PER":0,"Return%":None,"WinRate%":None,"MaxDD%":None,"Sharpe":"-","LikuiditasM":0,"MA200":None,"Kualitas":"TIDAK LAYAK","KualitasAlasan":"Gagal fetch data","Skor":-99,"StatusFilter":"NO DATA","Alasan":"Gagal fetch data (401/timeout)"})
+            gagal.append({
+                "Ticker": t.replace(".JK", ""), "Nama": t,
+                "Sinyal": "-", "Votes": 0, "Close": None, "SL": None, "Target": None,
+                "ROE": 0, "DER": 0, "PER": 0,
+                "Return%": None, "WinRate%": None, "MaxDD%": None, "Sharpe": "-",
+                "LikuiditasM": 0, "MA200": None,
+                "Kualitas": "TIDAK LAYAK", "KualitasAlasan": "Gagal fetch data",
+                "Skor": -99, "StatusFilter": "NO DATA",
+                "Alasan": "Gagal fetch data (401/timeout)",
+            })
+
         dfl = pd.DataFrame(lolos) if lolos else pd.DataFrame()
         dfg = pd.DataFrame(gagal) if gagal else pd.DataFrame()
+
         if not dfl.empty:
-            allb = dfl[dfl["Sinyal"]=="BUY"]; kuat = allb[allb["Kualitas"]=="KUAT"]; lmh = allb[allb["Kualitas"]=="LEMAH"]
-            c1,c2,c3 = st.columns(3)
-            c1.metric("BUY total",len(allb)); c2.metric("KUAT (layak)",len(kuat)); c3.metric("LEMAH",len(lmh))
+            allb = dfl[dfl["Sinyal"] == "BUY"]
+            kuat = allb[allb["Kualitas"] == "KUAT"]
+            lmh = allb[allb["Kualitas"] == "LEMAH"]
+            c1, c2, c3 = st.columns(3)
+            c1.metric("BUY total", len(allb))
+            c2.metric("KUAT (layak)", len(kuat))
+            c3.metric("LEMAH", len(lmh))
+
             st.markdown("### 🟢 Sinyal BUY — Layak Eksekusi")
-            if kuat.empty: st.info("Tidak ada sinyal BUY yang memenuhi semua kriteria kualitas.")
-            elif view == "Kartu (HP)": cards(kuat.sort_values("Skor", ascending=False))
-            else: st.dataframe(kuat.sort_values("Skor", ascending=False)[["Ticker","Nama","Votes","Close","SL","Target","ROE","PER","Return%","WinRate%","Sharpe","LikuiditasM","Skor"]], width="stretch", hide_index=True)
+            if kuat.empty:
+                st.info("Tidak ada sinyal BUY yang memenuhi semua kriteria kualitas.")
+            elif view == "Kartu (HP)":
+                cards(kuat.sort_values("Skor", ascending=False))
+            else:
+                st.dataframe(
+                    kuat.sort_values("Skor", ascending=False)[
+                        ["Ticker", "Nama", "Votes", "Close", "SL", "Target",
+                         "ROE", "PER", "Return%", "WinRate%", "Sharpe", "LikuiditasM", "Skor"]
+                    ],
+                    width="stretch", hide_index=True
+                )
+
             if not lmh.empty:
                 with st.expander(f"⚠️ Sinyal BUY LEMAH ({len(lmh)} saham)"):
-                    if view == "Kartu (HP)": cards(lmh.sort_values("Skor", ascending=False))
-                    else: st.dataframe(lmh.sort_values("Skor", ascending=False)[["Ticker","Nama","Votes","Close","KualitasAlasan","Return%","WinRate%","Sharpe","Skor"]], width="stretch", hide_index=True)
-           st.markdown("### 📊 Semua Saham Lolos Filter (BUY di atas)")
-dfl_sorted = dfl.copy()
-dfl_sorted["SignalRank"] = dfl_sorted["Sinyal"].map({"BUY": 0, "HOLD": 1, "SELL": 2}).fillna(3)
-dfl_sorted["QualityRank"] = dfl_sorted["Kualitas"].map({"KUAT": 0, "LEMAH": 1, "TIDAK LAYAK": 2}).fillna(3)
-dfl_sorted = dfl_sorted.sort_values(["SignalRank", "QualityRank", "Skor"], ascending=[True, True, False])
-cols_all = ["Ticker","Nama","Sinyal","Votes","Close","ROE","DER","PER","Return%","WinRate%","Sharpe","LikuiditasM","Kualitas","Skor"]
-if view == "Kartu (HP)": cards(dfl_sorted)
-else: st.dataframe(dfl_sorted[cols_all], width="stretch", hide_index=True)
+                    if view == "Kartu (HP)":
+                        cards(lmh.sort_values("Skor", ascending=False))
+                    else:
+                        st.dataframe(
+                            lmh.sort_values("Skor", ascending=False)[
+                                ["Ticker", "Nama", "Votes", "Close", "KualitasAlasan",
+                                 "Return%", "WinRate%", "Sharpe", "Skor"]
+                            ],
+                            width="stretch", hide_index=True
+                        )
+
+            st.markdown("### 📊 Semua Saham Lolos Filter (BUY di atas)")
+            dfl_sorted = dfl.copy()
+            dfl_sorted["SignalRank"] = dfl_sorted["Sinyal"].map({"BUY": 0, "HOLD": 1, "SELL": 2}).fillna(3)
+            dfl_sorted["QualityRank"] = dfl_sorted["Kualitas"].map({"KUAT": 0, "LEMAH": 1, "TIDAK LAYAK": 2}).fillna(3)
+            dfl_sorted = dfl_sorted.sort_values(
+                ["SignalRank", "QualityRank", "Skor"], ascending=[True, True, False]
+            )
+            cols_all = ["Ticker", "Nama", "Sinyal", "Votes", "Close", "ROE", "DER", "PER",
+                        "Return%", "WinRate%", "Sharpe", "LikuiditasM", "Kualitas", "Skor"]
+            if view == "Kartu (HP)":
+                cards(dfl_sorted)
+            else:
+                st.dataframe(dfl_sorted[cols_all], width="stretch", hide_index=True)
+
         if not dfg.empty:
             with st.expander(f"❌ Tidak Lolos Filter / No Data ({len(dfg)} saham)"):
-                if view == "Kartu (HP)": cards(dfg.sort_values("Ticker"), show_st=True)
-                else: st.dataframe(dfg[["Ticker","Nama","Sinyal","ROE","DER","PER","StatusFilter","Alasan"]], width="stretch", hide_index=True)
-
+                if view == "Kartu (HP)":
+                    cards(dfg.sort_values("Ticker"), show_st=True)
+                else:
+                    st.dataframe(
+                        dfg[["Ticker", "Nama", "Sinyal", "ROE", "DER", "PER",
+                             "StatusFilter", "Alasan"]],
+                        width="stretch", hide_index=True
+                    )
 with tab2:
     st.subheader("Walk-Forward Validation")
     trm = st.number_input("Train (bulan)",6,24,12,key="trm")
