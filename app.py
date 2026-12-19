@@ -269,9 +269,14 @@ with tab1:
                 with st.expander(f"⚠️ Sinyal BUY LEMAH ({len(lmh)} saham)"):
                     if view == "Kartu (HP)": cards(lmh.sort_values("Skor", ascending=False))
                     else: st.dataframe(lmh.sort_values("Skor", ascending=False)[["Ticker","Nama","Votes","Close","KualitasAlasan","Return%","WinRate%","Sharpe","Skor"]], width="stretch", hide_index=True)
-            st.markdown("### 📊 Semua Saham Lolos Filter")
-            if view == "Kartu (HP)": cards(dfl.sort_values("Skor", ascending=False))
-            else: st.dataframe(dfl.sort_values("Skor", ascending=False)[["Ticker","Nama","Sinyal","Votes","Close","ROE","DER","PER","Return%","WinRate%","Sharpe","LikuiditasM","Kualitas","Skor"]], width="stretch", hide_index=True)
+           st.markdown("### 📊 Semua Saham Lolos Filter (BUY di atas)")
+dfl_sorted = dfl.copy()
+dfl_sorted["SignalRank"] = dfl_sorted["Sinyal"].map({"BUY": 0, "HOLD": 1, "SELL": 2}).fillna(3)
+dfl_sorted["QualityRank"] = dfl_sorted["Kualitas"].map({"KUAT": 0, "LEMAH": 1, "TIDAK LAYAK": 2}).fillna(3)
+dfl_sorted = dfl_sorted.sort_values(["SignalRank", "QualityRank", "Skor"], ascending=[True, True, False])
+cols_all = ["Ticker","Nama","Sinyal","Votes","Close","ROE","DER","PER","Return%","WinRate%","Sharpe","LikuiditasM","Kualitas","Skor"]
+if view == "Kartu (HP)": cards(dfl_sorted)
+else: st.dataframe(dfl_sorted[cols_all], width="stretch", hide_index=True)
         if not dfg.empty:
             with st.expander(f"❌ Tidak Lolos Filter / No Data ({len(dfg)} saham)"):
                 if view == "Kartu (HP)": cards(dfg.sort_values("Ticker"), show_st=True)
