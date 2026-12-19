@@ -1,6 +1,7 @@
 """
-Aplikasi Sinyal Saham Syariah JII - Streamlit
-Termasuk: Sinyal Harian, Walk-Forward, Portofolio, Benchmark JII, Card View
+Aplikasi Sinyal Saham Syariah JII - Streamlit v5
++ time.sleep antar ticker
++ tampilkan semua saham (termasuk yang gagal filter / no data)
 """
 import streamlit as st
 import yfinance as yf
@@ -137,12 +138,17 @@ def add_features(df):
 
 @st.cache_data(ttl=3600)
 def load_all_data(period="5y"):
+    """Ambil data semua saham JII + jeda antar ticker untuk menghindari rate limit."""
     data = {}
-    for ticker in JII_TICKERS:
+    failed = []
+    for i, ticker in enumerate(JII_TICKERS, 1):
         df = fetch_data(ticker, period)
         if df is not None:
             data[ticker] = add_features(df)
-    return data
+        else:
+            failed.append(ticker)
+        time.sleep(0.5)  # jeda 0,5 detik antar ticker
+    return data, failed
 
 
 # ============ SINYAL ============
@@ -212,14 +218,18 @@ def backtest_single(df, initial_capital=100_000_000):
     }
 
 
-def fundamental_pass(ticker, roe_min, der_max, per_max):
-    f = fetch_fundamental(ticker)
-    roe, der, per = f.get("roe"), f.get("der"), f.get("per")
+def check_fundamental(fund, roe_min, der_max, per_max):
+    """Kembalikan (status, alasan)."""
+    roe, der, per = fund.get("roe"), fund.get("der"), fund.get("per")
     if roe is None or der is None or per is None:
-        return False, f
-    if roe < roe_min or der > der_max or per <= 0 or per > per_max:
-        return False, f
-    return True, f
+        return "NO_DATA", "Data fundamental tidak lengkap"
+    if roe < roe_min:
+        return "GAGAL", f"ROE {roe*100:.1f}% < {roe_min*100:.0f}%"
+    if der > der_max:
+        return "GAGAL", f"DER {der:.0f}% > {der_max:.0f}%"
+    if per <= 0 or per > per_max:
+        return "GAGAL", f"PER {per:.1f} > {per_max}"
+    return "LOLOS", "OK"
 
 
 # ============ WALK-FORWARD ============
@@ -409,21 +419,24 @@ def run_portfolio(data_dict, start_date, end_date, max_positions=5):
 
 
 # ============ CARD VIEW ============
-def render_signal_cards(df_buy):
-    for _, row in df_buy.iterrows():
+def render_signal_cards(df, show_status=False):
+    for _, row in df.iterrows():
         with st.container(border=True):
             st.markdown(f"### {row['Ticker']} — {row['Nama']}")
-            st.markdown(f"**Sinyal: 🟢 {row['Sinyal']}** · Votes {int(row['Votes'])}/4")
+            badge = "🟢" if row["Sinyal"] == "BUY" else ("🔴" if row["Sinyal"] == "SELL" else "⚪")
+            st.markdown(f"**Sinyal: {badge} {row['Sinyal']}** · Votes {int(row.get('Votes', 0))}/4")
+            if show_status:
+                st.caption(f"Status filter: **{row['StatusFilter']}** — {row['Alasan']}")
             c1, c2, c3 = st.columns(3)
-            c1.metric("Harga", f"Rp {row['Close']:,.0f}")
-            c2.metric("Stop Loss", f"Rp {row['SL']:,.0f}")
-            c3.metric("Target", f"Rp {row['Target']:,.0f}")
+            c1.metric("Harga", f"Rp {row['Close']:,.0f}" if row["Close"] else "-")
+            c2.metric("Stop Loss", f"Rp {row['SL']:,.0f}" if row["SL"] else "-")
+            c3.metric("Target", f"Rp {row['Target']:,.0f}" if row["Target"] else "-")
             c4, c5 = st.columns(2)
-            c4.metric("Return backtest", f"{row['Return%']:+.1f}%")
-            c5.metric("Win rate", f"{row['WinRate%']:.1f}%")
+            c4.metric("Return backtest", f"{row['Return%']:+.1f}%" if row["Return%"] is not None else "-")
+            c5.metric("Win rate", f"{row['WinRate%']:.1f}%" if row["WinRate%"] is not None else "-")
             st.caption(
                 f"ROE {row['ROE']}% · PER {row['PER']} · "
-                f"Sharpe {row['Sharpe']:.2f} · MaxDD {row['MaxDD%']:.1f}%"
+                f"Sharpe {row['Sharpe']} · MaxDD {row['MaxDD%']}%"
             )
 
 
@@ -447,18 +460,21 @@ with tab1:
     st.subheader("Sinyal Beli Terkini")
     run1 = st.button("🚀 Jalankan Sinyal Harian", type="primary", key="run1")
     if run1:
-        data_all = load_all_data("2y")
-        results = []
+        data_all, failed = load_all_data("2y")
+
+        results_lolos = []
+        results_gagal = []
+
         prog = st.progress(0, text="Analisis...")
         for i, (ticker, df) in enumerate(data_all.items(), 1):
-            passed, fund = fundamental_pass(ticker, roe_min, der_max, per_max)
-            if not passed:
-                prog.progress(i / len(data_all))
-                continue
+            fund = fetch_fundamental(ticker)
+            status, alasan = check_fundamental(fund, roe_min, der_max, per_max)
+
             d = generate_signals(df)
             last = d.iloc[-1]
             bt = backtest_single(d)
-            results.append({
+
+            row = {
                 "Ticker": ticker.replace(".JK", ""),
                 "Nama": fund.get("name", ticker),
                 "Sinyal": last["Signal"],
@@ -467,33 +483,69 @@ with tab1:
                 "SL": last["StopLoss"],
                 "Target": last["Target"],
                 "ROE": round(fund["roe"] * 100, 1) if fund.get("roe") else 0,
+                "DER": round(fund["der"], 0) if fund.get("der") else 0,
                 "PER": round(fund["per"], 1) if fund.get("per") else 0,
                 "Return%": round(bt["total_return"] * 100, 1),
                 "WinRate%": round(bt["win_rate"] * 100, 1),
                 "MaxDD%": round(bt["max_drawdown"] * 100, 1),
                 "Sharpe": round(bt["sharpe"], 2),
-            })
-            prog.progress(i / len(data_all))
+                "StatusFilter": status,
+                "Alasan": alasan,
+            }
+            if status == "LOLOS":
+                results_lolos.append(row)
+            else:
+                results_gagal.append(row)
+            prog.progress(i / max(len(data_all), 1))
         prog.empty()
 
-        if results:
-            df_res = pd.DataFrame(results)
-            df_buy = df_res[df_res["Sinyal"] == "BUY"].sort_values("Sharpe", ascending=False)
-            st.markdown("### 🟢 Sinyal BUY")
-            if df_buy.empty:
-                st.info("Tidak ada sinyal BUY saat ini.")
-            elif tampilan == "Kartu (HP)":
-                render_signal_cards(df_buy)
-            else:
-                st.dataframe(df_buy, width="stretch", hide_index=True)
-            st.markdown("### 📊 Semua Saham Lolos Filter")
-            if tampilan == "Kartu (HP)":
-                render_signal_cards(df_res.sort_values("Votes", ascending=False))
-            else:
-                st.dataframe(df_res.sort_values("Votes", ascending=False),
-                             width="stretch", hide_index=True)
+        # Saham yang gagal fetch data
+        for t in failed:
+            results_gagal.append({
+                "Ticker": t.replace(".JK", ""), "Nama": t,
+                "Sinyal": "-", "Votes": 0, "Close": None, "SL": None, "Target": None,
+                "ROE": 0, "DER": 0, "PER": 0,
+                "Return%": None, "WinRate%": None, "MaxDD%": None, "Sharpe": "-",
+                "StatusFilter": "NO DATA", "Alasan": "Gagal fetch data (401/timeout)",
+            })
+
+        if not results_lolos and not results_gagal:
+            st.warning("Tidak ada data saham yang berhasil diambil.")
         else:
-            st.warning("Tidak ada saham lolos filter fundamental.")
+            df_lolos = pd.DataFrame(results_lolos) if results_lolos else pd.DataFrame()
+            df_gagal = pd.DataFrame(results_gagal) if results_gagal else pd.DataFrame()
+
+            st.markdown(f"### 🟢 Sinyal BUY (lolos filter: {len(df_lolos)} saham)")
+            if df_lolos.empty:
+                st.info("Tidak ada saham yang lolos filter fundamental.")
+            else:
+                df_buy = df_lolos[df_lolos["Sinyal"] == "BUY"].sort_values("Sharpe", ascending=False)
+                if df_buy.empty:
+                    st.info("Tidak ada sinyal BUY saat ini di antara saham yang lolos filter.")
+                elif tampilan == "Kartu (HP)":
+                    render_signal_cards(df_buy)
+                else:
+                    cols = ["Ticker", "Nama", "Votes", "Close", "SL", "Target",
+                            "ROE", "PER", "Return%", "WinRate%", "Sharpe"]
+                    st.dataframe(df_buy[cols], width="stretch", hide_index=True)
+
+                st.markdown("### 📊 Semua Saham Lolos Filter")
+                if tampilan == "Kartu (HP)":
+                    render_signal_cards(df_lolos.sort_values("Votes", ascending=False))
+                else:
+                    st.dataframe(df_lolos.sort_values("Votes", ascending=False),
+                                 width="stretch", hide_index=True)
+
+            if not df_gagal.empty:
+                with st.expander(f"❌ Saham Tidak Lolos Filter / No Data ({len(df_gagal)} saham)"):
+                    st.caption("Saham ini tidak masuk karena fundamental tidak memenuhi threshold, "
+                               "data tidak lengkap, atau gagal fetch data.")
+                    if tampilan == "Kartu (HP)":
+                        render_signal_cards(df_gagal.sort_values("Ticker"), show_status=True)
+                    else:
+                        cols = ["Ticker", "Nama", "Sinyal", "ROE", "DER", "PER",
+                                "StatusFilter", "Alasan"]
+                        st.dataframe(df_gagal[cols], width="stretch", hide_index=True)
 
 with tab2:
     st.subheader("Walk-Forward Validation")
@@ -502,7 +554,7 @@ with tab2:
     run2 = st.button("🔁 Jalankan Walk-Forward", type="primary", key="run2")
     if run2:
         with st.spinner("Mengambil data 5 tahun..."):
-            data_wf = load_all_data("5y")
+            data_wf, _ = load_all_data("5y")
         if len(data_wf) < 5:
             st.error("Data tidak cukup.")
         else:
@@ -540,7 +592,7 @@ with tab3:
         else:
             start = end - pd.DateOffset(years=2)
         with st.spinner("Mengambil data 5 tahun..."):
-            data_pf = load_all_data("5y")
+            data_pf, _ = load_all_data("5y")
         with st.spinner("Menjalankan backtest portofolio..."):
             pf = run_portfolio(data_pf, start, end, max_positions=max_pos)
         if pf is None:
