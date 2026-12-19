@@ -33,7 +33,7 @@ JII_TICKERS = [
 FEE_BUY = 0.0015
 FEE_SELL = 0.0015
 TAX_SELL = 0.001
-TOTAL_COST = FEE_BUY + FEE_SELL + TAX_SELL  # 0.40%
+TOTAL_COST = FEE_BUY + FEE_SELL + TAX_SELL
 
 
 # ============ DATA ============
@@ -653,4 +653,22 @@ with tab1:
 with tab2:
     st.subheader("Walk-Forward Validation")
     train_m = st.number_input("Train (bulan)", 6, 24, 12, key="train_m")
-    test_m = st.number_input("Test (bulan)", 1, 6,
+    test_m = st.number_input("Test (bulan)", 1, 6, 3, key="test_m")
+    run2 = st.button("🔁 Jalankan Walk-Forward", type="primary", key="run2")
+    if run2:
+        with st.spinner("Mengambil data 5 tahun..."):
+            data_wf, _ = load_all_data("5y")
+        if len(data_wf) < 5:
+            st.error("Data tidak cukup.")
+        else:
+            with st.spinner("Menjalankan walk-forward..."):
+                wf = run_walk_forward(data_wf, train_m, test_m)
+            if wf.empty:
+                st.warning("Tidak ada window yang bisa diuji.")
+            else:
+                st.dataframe(wf, width="stretch", hide_index=True)
+                c1, c2 = st.columns(2)
+                c1.metric("OOS mean return", f"{wf['OOS Return%'].mean():+.1f}%")
+                c2.metric("OOS mean Sharpe", f"{wf['OOS Sharpe'].mean():.2f}")
+                fig = go.Figure()
+                fig.add_trace(go
