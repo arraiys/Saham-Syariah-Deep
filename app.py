@@ -300,40 +300,39 @@ with tab1:
         dfg = pd.DataFrame(gagal) if gagal else pd.DataFrame()
 
         if not dfl.empty:
-            allb = dfl[dfl["Sinyal"] == "BUY"]
+            allb = dfl[dfl["Sinyal"] == "BUY"].sort_values("Skor", ascending=False)
             kuat = allb[allb["Kualitas"] == "KUAT"]
             lmh = allb[allb["Kualitas"] == "LEMAH"]
-            c1, c2, c3 = st.columns(3)
+            tdk = allb[allb["Kualitas"] == "TIDAK LAYAK"]
+            c1, c2, c3, c4 = st.columns(4)
             c1.metric("BUY total", len(allb))
             c2.metric("KUAT (layak)", len(kuat))
             c3.metric("LEMAH", len(lmh))
+            c4.metric("TIDAK LAYAK", len(tdk))
 
-            st.markdown("### 🟢 Sinyal BUY — Layak Eksekusi")
+            st.markdown("### 🟢 Semua Sinyal BUY (diurutkan berdasarkan skor)")
+            if allb.empty:
+                st.info("Tidak ada sinyal BUY saat ini.")
+            else:
+                cols_buy = ["Ticker", "Nama", "Kualitas", "KualitasAlasan", "Votes",
+                            "Close", "SL", "Target", "ROE", "PER",
+                            "Return%", "WinRate%", "Sharpe", "LikuiditasM", "Skor"]
+                if view == "Kartu (HP)":
+                    cards(allb)
+                else:
+                    st.dataframe(allb[cols_buy], width="stretch", hide_index=True)
+
+            st.markdown("### ✅ Hanya yang KUAT (layak eksekusi)")
             if kuat.empty:
                 st.info("Tidak ada sinyal BUY yang memenuhi semua kriteria kualitas.")
             elif view == "Kartu (HP)":
-                cards(kuat.sort_values("Skor", ascending=False))
+                cards(kuat)
             else:
                 st.dataframe(
-                    kuat.sort_values("Skor", ascending=False)[
-                        ["Ticker", "Nama", "Votes", "Close", "SL", "Target",
-                         "ROE", "PER", "Return%", "WinRate%", "Sharpe", "LikuiditasM", "Skor"]
-                    ],
+                    kuat[["Ticker", "Nama", "Votes", "Close", "SL", "Target",
+                          "ROE", "PER", "Return%", "WinRate%", "Sharpe", "LikuiditasM", "Skor"]],
                     width="stretch", hide_index=True
                 )
-
-            if not lmh.empty:
-                with st.expander(f"⚠️ Sinyal BUY LEMAH ({len(lmh)} saham)"):
-                    if view == "Kartu (HP)":
-                        cards(lmh.sort_values("Skor", ascending=False))
-                    else:
-                        st.dataframe(
-                            lmh.sort_values("Skor", ascending=False)[
-                                ["Ticker", "Nama", "Votes", "Close", "KualitasAlasan",
-                                 "Return%", "WinRate%", "Sharpe", "Skor"]
-                            ],
-                            width="stretch", hide_index=True
-                        )
 
             st.markdown("### 📊 Semua Saham Lolos Filter (BUY di atas)")
             dfl_sorted = dfl.copy()
